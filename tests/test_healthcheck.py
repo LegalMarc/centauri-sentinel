@@ -134,3 +134,58 @@ def test_healthcheck_probes_healthz_not_readyz() -> None:
     assert len(captured_url) == 1
     assert "/healthz" in captured_url[0]
     assert "/readyz" not in captured_url[0]
+
+
+# ---------------------------------------------------------------------------
+# Probes BIND_HOST when it is a specific address (issue #14)
+# ---------------------------------------------------------------------------
+
+
+def _captured_url(monkeypatch: pytest.MonkeyPatch, bind_host: str) -> str:
+    monkeypatch.setenv("BIND_HOST", bind_host)
+    monkeypatch.setenv("BIND_PORT", "8000")
+    resp = _make_response(200)
+    captured_url: list[str] = []
+
+    def _fake_urlopen(url: str, timeout: int) -> MagicMock:
+        captured_url.append(url)
+        return resp
+
+    with (
+        patch("sentinel.healthcheck.urllib.request.urlopen", side_effect=_fake_urlopen),
+        pytest.raises(SystemExit) as exc_info,
+    ):
+        main()
+
+    assert exc_info.value.code == 0
+    assert len(captured_url) == 1
+    return captured_url[0]
+
+
+@pytest.mark.parametrize("bind_host", ["0.0.0.0", "::", "[::]"])
+def test_healthcheck_wildcard_bind_host_probes_localhost(
+    monkeypatch: pytest.MonkeyPatch, bind_host: str
+) -> None:
+    assert _captured_url(monkeypatch, bind_host) == "http://localhost:8000/healthz"
+
+
+@pytest.mark.parametrize("bind_host", ["127.0.0.1", "::1", "[::1]", "localhost"])
+def test_healthcheck_loopback_bind_host_probes_localhost(
+    monkeypatch: pytest.MonkeyPatch, bind_host: str
+) -> None:
+    assert _captured_url(monkeypatch, bind_host) == "http://localhost:8000/healthz"
+
+
+def test_healthcheck_specific_ipv4_bind_host_probes_that_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = _captured_url(monkeypatch, "192.168.1.50")
+    assert url == "http://192.168.1.50:8000/healthz"
+
+
+@pytest.mark.parametrize("bind_host", ["2001:db8::1", "[2001:db8::1]"])
+def test_healthcheck_specific_ipv6_bind_host_probes_bracketed_address(
+    monkeypatch: pytest.MonkeyPatch, bind_host: str
+) -> None:
+    url = _captured_url(monkeypatch, bind_host)
+    assert url == "http://[2001:db8::1]:8000/healthz"
