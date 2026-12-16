@@ -3361,3 +3361,111 @@ async def test_adopted_late_pause_keeps_its_source_for_auto_stop(source: str, st
     watcher._paused_since = datetime.now(tz=UTC) - timedelta(seconds=120)
     await watcher._tick()
     assert (printer.stop.call_count == 1) is stops
+
+
+# ---------------------------------------------------------------------------
+# Stalled camera stream deduplication (#13)
+# ---------------------------------------------------------------------------
+
+
+async def test_stalled_camera_stream_adds_at_most_one_to_confirm_streak() -> None:
+    """When the MJPEG stream stalls on one frame, repeated watcher ticks must
+    skip the already-scored frame so one frame adds at most 1 to confirm_streak."""
+    from sentinel.camera.mjpeg import MjpegGrabber
+
+    frame1 = b"\xff\xd8\xff\xe0F1\xff\xd9"
+    frame2 = b"\xff\xd8\xff\xe0F2\xff\xd9"
+    frame3 = b"\xff\xd8\xff\xe0F3\xff\xd9"
+    release_f2 = asyncio.Event()
+    release_f3 = asyncio.Event()
+
+    async def _aiter_bytes(_size: int):
+        await asyncio.sleep(0)
+        yield frame1
+        await release_f2.wait()
+        yield frame2
+        await release_f3.wait()
+        yield frame3
+        await asyncio.Event().wait()
+
+    resp = MagicMock()
+    resp.raise_for_status = MagicMock()
+    resp.aiter_bytes = _aiter_bytes
+    resp.__aenter__ = AsyncMock(return_value=resp)
+    resp.__aexit__ = AsyncMock(return_value=False)
+
+    mock_client = MagicMock()
+    mock_client.stream = MagicMock(return_value=resp)
+    mock_client.aclose = AsyncMock()
+
+    with patch("sentinel.camera.mjpeg.httpx.AsyncClient", return_value=mock_client):
+        grabber = MjpegGrabber(_SETTINGS)
+        watcher, printer, _mock_cam, ml, _db = await _make_watcher(
+            settings=_SETTINGS,
+            printer_status=_printing_status(),
+            ml_score=0.9,
+        )
+        watcher._camera = grabber
+
+        try:
+            # Four ticks while the stream is stalled on frame 1: only 1 confirmation.
+            for _ in range(4):
+                await watcher.tick()
+
+            assert watcher.state == WatcherState.ARMED
+            assert watcher.confirm_streak == 1
+            assert ml.detect.call_count == 1
+            printer.pause.assert_not_called()
+
+            # Release frame 2 and tick twice while stalled on frame 2: streak becomes 2.
+            release_f2.set()
+            for _ in range(50):
+                if grabber.latest_frame_seq >= 2:
+                    break
+                await asyncio.sleep(0.01)
+
+            await watcher.tick()
+            await watcher.tick()
+            assert watcher.state == WatcherState.ARMED
+            assert watcher.confirm_streak == 2
+            assert ml.detect.call_count == 2
+            printer.pause.assert_not_called()
+
+            # Release frame 3: third distinct failing frame confirms detection and pauses.
+            release_f3.set()
+            for _ in range(50):
+                if grabber.latest_frame_seq >= 3:
+                    break
+                await asyncio.sleep(0.01)
+
+            await watcher.tick()
+            assert watcher.state == WatcherState.PAUSED
+            assert ml.detect.call_count == 3
+            printer.pause.assert_called_once()
+        finally:
+            await grabber.close()
+
+
+async def test_ml_error_does_not_mark_frame_as_scored() -> None:
+    """An ML error on a frame leaves it unscored so the next tick still checks ML."""
+    watcher, _printer, camera, ml, _db = await _make_watcher(
+        settings=_SETTINGS,
+        printer_status=_printing_status(),
+        ml_score=0.9,
+    )
+    camera.grab_with_seq = AsyncMock(return_value=(b"\xff\xd8\xff\xd9", 7))
+    ml.detect = AsyncMock(side_effect=[MlResult(score=0.0, error=True), MlResult(score=0.9)])
+
+    await watcher.tick()
+    assert watcher.confirm_streak == 0
+    assert ml.detect.call_count == 1
+
+    # Same frame seq=7: since the previous attempt errored, ML is called again and scored.
+    await watcher.tick()
+    assert watcher.confirm_streak == 1
+    assert ml.detect.call_count == 2
+
+    # Third tick with the same now-scored frame seq=7 is skipped.
+    await watcher.tick()
+    assert watcher.confirm_streak == 1
+    assert ml.detect.call_count == 2

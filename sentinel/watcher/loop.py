@@ -17,6 +17,7 @@ import asyncio
 import contextlib
 import copy
 import dataclasses
+import inspect
 import logging
 import time
 import uuid
@@ -127,6 +128,7 @@ class WatcherLoop:
         self._last_resume_time = 0.0
         self._ml_error_count = 0
         self.last_ml_observation: LastMlObservation | None = None
+        self._last_scored_frame_seq: int | None = None
         # Alert-once guards for the two "pause keeps failing" retry loops. The
         # pause itself is retried on every tick (safety first); the operator
         # alert, snapshot file and detection row are emitted once per episode.
@@ -767,6 +769,14 @@ class WatcherLoop:
         if status.printing and not getattr(status, "stale", False):
             self.last_printed_status = copy.copy(status)
 
+    async def _grab_frame(self) -> tuple[bytes, int | None]:
+        """Grab a JPEG frame and its monotonic sequence number if supported."""
+        grab_with_seq = getattr(self._camera, "grab_with_seq", None)
+        if inspect.iscoroutinefunction(grab_with_seq):
+            frame, seq = await grab_with_seq()
+            return bytes(frame), int(seq)
+        return await self._camera.grab(), None
+
     async def _check_frame(self, prev_state: WatcherState) -> None:
         try:
             cooldown_s = float(self._settings.resume_cooldown_seconds)
@@ -778,7 +788,7 @@ class WatcherLoop:
             return
 
         try:
-            jpeg = await self._camera.grab()
+            jpeg, frame_seq = await self._grab_frame()
         except CameraOfflineError:
             if self.state != WatcherState.CAMERA_OFFLINE:
                 self.state = WatcherState.CAMERA_OFFLINE
@@ -795,6 +805,13 @@ class WatcherLoop:
         if self.state == WatcherState.CAMERA_OFFLINE:
             logger.info("Camera recovered — transitioning ARMED")
             self.state = WatcherState.ARMED
+
+        if frame_seq is not None and frame_seq == self._last_scored_frame_seq:
+            logger.debug(
+                "Skipping frame check: frame seq=%d already scored (stream stalled)",
+                frame_seq,
+            )
+            return
 
         result: MlResult = await self._ml.detect(jpeg)
         if result.error:
@@ -820,6 +837,8 @@ class WatcherLoop:
 
         self._ml_error_count = 0
         self._ml_failure_alerted = False
+        if frame_seq is not None:
+            self._last_scored_frame_seq = frame_seq
         self.last_ml_observation = LastMlObservation(score=result.score, ts=datetime.now(tz=UTC))
         await self._db.set_setting("last_ml_score", str(self.last_ml_observation.score))
         await self._db.set_setting("last_ml_score_ts", self.last_ml_observation.ts.isoformat())

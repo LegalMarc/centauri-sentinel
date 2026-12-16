@@ -68,6 +68,7 @@ class MjpegGrabber:
         self._listeners: set[asyncio.Queue[Any]] = set()
         self._broadcaster_task: asyncio.Task[None] | None = None
         self._latest_frame: bytes | None = None
+        self._latest_frame_seq: int = 0
         self._latest_frame_time: float = 0.0
         self._last_grab_time: float = 0.0
         self._latest_exception: Exception | None = None
@@ -82,11 +83,26 @@ class MjpegGrabber:
         """UTC timestamp of the last successful grab, or None."""
         return self._last_success
 
+    @property
+    def latest_frame_seq(self) -> int:
+        """Monotonic sequence number of the latest received frame (0 before first frame)."""
+        return self._latest_frame_seq
+
     async def grab(self) -> bytes:
         """Return one complete JPEG frame.
 
         Uses a persistent background task to grab frames continuously,
         minimizing TCP connection churn.
+        """
+        frame, _ = await self.grab_with_seq()
+        return frame
+
+    async def grab_with_seq(self) -> tuple[bytes, int]:
+        """Return ``(jpeg, seq)`` for the latest complete JPEG frame.
+
+        ``seq`` increments monotonically for every new frame read from the
+        stream, allowing callers to detect when a stalled stream returns a
+        frame they have already processed.
         """
         self._last_grab_time = time.monotonic()
 
@@ -159,9 +175,11 @@ class MjpegGrabber:
 
         self._consecutive_failures = 0
         self._last_success = datetime.now(tz=UTC)
-        if self._latest_frame is None:
+        frame = self._latest_frame
+        seq = self._latest_frame_seq
+        if frame is None:
             raise CameraReadError("No camera frame available")
-        return self._latest_frame
+        return frame, seq
 
     async def _stream_proxy_internal(self) -> AsyncIterator[bytes]:
         """Yield JPEG frames continuously using a single persistent connection.
@@ -278,6 +296,7 @@ class MjpegGrabber:
             try:
                 async for frame in self._stream_proxy_internal():
                     self._latest_frame = frame
+                    self._latest_frame_seq += 1
                     self._latest_frame_time = time.monotonic()
                     self._latest_exception = None
 

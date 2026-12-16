@@ -663,3 +663,69 @@ async def test_stream_proxy_internal_brackets_resolved_ipv6() -> None:
     assert frame == _JPEG
     fetched_url = mock_client.stream.call_args.args[1]
     assert fetched_url == "http://[fd00::1234]:8080/mjpeg"
+
+
+# ---------------------------------------------------------------------------
+# Frame sequence tracking (stalled stream deduplication)
+# ---------------------------------------------------------------------------
+
+
+async def test_grab_with_seq_repeats_seq_when_stream_stalls() -> None:
+    resp = _make_stream_response([_JPEG])
+    mock_client = _make_httpx_client(resp)
+    mock_client.aclose = AsyncMock()
+
+    with patch("sentinel.camera.mjpeg.httpx.AsyncClient", return_value=mock_client):
+        grabber = MjpegGrabber(_SETTINGS)
+        assert grabber.latest_frame_seq == 0
+
+        frame1, seq1 = await grabber.grab_with_seq()
+        frame2, seq2 = await grabber.grab_with_seq()
+        await grabber.close()
+
+    assert frame1 == _JPEG
+    assert frame2 == _JPEG
+    assert seq1 == 1
+    assert seq2 == 1
+    assert grabber.latest_frame_seq == 1
+
+
+async def test_grab_with_seq_increments_on_each_new_frame() -> None:
+    import asyncio
+
+    frame_a = b"\xff\xd8\xff\xe0A\xff\xd9"
+    frame_b = b"\xff\xd8\xff\xe0B\xff\xd9"
+    release_second = asyncio.Event()
+
+    async def _aiter_bytes(_size: int) -> AsyncIterator[bytes]:
+        await asyncio.sleep(0)
+        yield frame_a
+        await release_second.wait()
+        yield frame_b
+        await asyncio.Event().wait()
+
+    resp = MagicMock()
+    resp.raise_for_status = MagicMock()
+    resp.aiter_bytes = _aiter_bytes
+    resp.__aenter__ = AsyncMock(return_value=resp)
+    resp.__aexit__ = AsyncMock(return_value=False)
+    mock_client = _make_httpx_client(resp)
+    mock_client.aclose = AsyncMock()
+
+    with patch("sentinel.camera.mjpeg.httpx.AsyncClient", return_value=mock_client):
+        grabber = MjpegGrabber(_SETTINGS)
+        f1, seq1 = await grabber.grab_with_seq()
+        f1_again, seq1_again = await grabber.grab_with_seq()
+
+        release_second.set()
+        for _ in range(50):
+            if grabber.latest_frame_seq >= 2:
+                break
+            await asyncio.sleep(0.01)
+
+        f2, seq2 = await grabber.grab_with_seq()
+        await grabber.close()
+
+    assert (f1, seq1) == (frame_a, 1)
+    assert (f1_again, seq1_again) == (frame_a, 1)
+    assert (f2, seq2) == (frame_b, 2)
