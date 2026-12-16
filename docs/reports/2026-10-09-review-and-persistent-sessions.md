@@ -1,5 +1,8 @@
 # 2026-10-09 code review and persistent login sessions
 
+> History only. The open items below are now GitHub issues. Start at
+> [2026-12-15-handoff.md](2026-12-15-handoff.md).
+
 Branch: `fix/persistent-sessions-and-review`.
 
 ## Requested
@@ -63,7 +66,7 @@ the dashboard with OpenBridge.
   styled login, static versioned assets, Dockerfile web stage, `tools/dev_preview.py`.
   See `docs/ui.md`.
 
-Q3 status: the printer is on 192.168.40.x, unreachable from the dev Mac (192.168.10.x), and
+Q3 status: the printer is on an isolated network, unreachable from the dev Mac (another network), and
 the `servany` SSH key is restricted to an inventory command. After deploy, run
 `python -m sentinel.diagnostics mqtt-slots` in the Coolify terminal of the sentinel
 service while the printer is idle, then decide whether to reuse one registration id.
@@ -105,12 +108,12 @@ failed because the test runner could not resolve github.com during checkout. The
 build passed.
 
 Deploy: no webhook is configured, so the push did not deploy. Deployed through the Coolify
-API (`POST /api/v1/deploy`, application `orlnd6yvyq885pegzrl4omvt`, deployment
-`cpce5pry75eljezmrjkmzcuc`, commit `899cc7f`). `/healthz` returns 200. `/readyz` reports db,
+API (`POST /api/v1/deploy`, deployment id omitted, commit `899cc7f`). `/healthz` returns 200.
+`/readyz` reports db,
 watcher, mqtt and camera all OK. `/login` serves asset version `7e774e30cfe2`.
 
 Owner feedback after signing in, fixed in `30f4e25` and deployed through the API
-(deployment `o7shu0vzghfbvm5namtpmhml`, asset version `2e7aba2b228f`, `/readyz` ready):
+(deployment id omitted, asset version `2e7aba2b228f`, `/readyz` ready):
 
 - Snooze length is now a menu on the Snooze button. It opens upward on phones.
 - The camera chip showed "LIVE" with no resolution because the `load` event is unreliable for
@@ -145,7 +148,7 @@ Still open:
   (priority 200) captured `/terminal/ws` and `/app`; two priority-210 routers now send them to
   the terminal server and reverb.
 - `97fbd7a` (on main, not deployed): the diagnostic uses the printer address saved in
-  Settings, as the service does. Production saves 192.168.40.18; the `PRINTER_IP` env value is
+  Settings, as the service does. Production saves a newer address; the `PRINTER_IP` env value is
   stale (update it in Coolify at the next deploy).
 - Live probes (recorded in `docs/verified-assumptions.md` §3): pushes are deltas; GET_STATUS
   returns the full state; idle is `state ""`, `enable true`, `machine_status.status 1`.
@@ -157,17 +160,17 @@ Still open:
   pause/resume/stop is in flight, and a late answer for a dead connection is discarded;
   one 45 s silence limit; `enable` ignored; `""` idle only with machine_status.status 1.
   931 tests pass, 93.58% coverage.
-- Deployed 2026-10-21 through the Coolify API (deployment `0tmoz6m498gv4eqc4fagwuvs`,
+- Deployed 2026-10-21 through the Coolify API (deployment id omitted,
   commit `3522ffb`), printer idle. `/readyz` ready, mqtt connected. Logs: "Printer status
   snapshot loaded" 2 s after start, no "Missing key" warnings, no reconnects.
-  `PRINTER_IP` in Coolify updated from 192.168.40.17 to 192.168.40.18 (the saved address).
+  `PRINTER_IP` in Coolify updated to the saved address.
 
 Still open:
 
 - Q3 closed (2026-10-21): the printer holds about 6 registrations, each about 60 s after its
   session closes; re-registering a held pair answers "already registered" and commands on
   it are honoured (GET_STATUS measured). Sentinel now reuses one pair for control and one
-  for status (`3cd25c4`, reviewed, deployed via deployment `500quecvw6lx38j1qnkknbhu`,
+  for status (`3cd25c4`, reviewed, deployed via deployment id omitted,
   snapshot loaded, ready). Recorded in `docs/verified-assumptions.md` §3.
 - Owner decision: reuse is measured for GET_STATUS only. A pause on a reused pair would be
   confirmed by the supervised `python -m sentinel printer-cmd pause` check during a print
@@ -176,5 +179,4 @@ Still open:
   §3) to confirm a running print never reports `state ""` with machine_status.status 1.
   Until then do not rely on Sentinel unattended for a long print.
 - Confirm in the dashboard: bed temperature shows, camera chip shows the resolution.
-- `auth.exode.com` 502: no authentik containers on servany; the route is dead (owner's call).
 - Coolify has no push webhook for this app; deploy through the API after each push.

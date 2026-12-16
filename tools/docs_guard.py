@@ -193,7 +193,7 @@ def main() -> int:
                 print(f"  {doc}  <-  {', '.join(hits[doc][:5])}")
             print(WARN_FOOTER)
         return 0
-    except Exception:
+    except Exception:  # noqa: BLE001 -- advisory hook: never block a commit on its own fault
         return 0
 
 

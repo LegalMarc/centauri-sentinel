@@ -1,5 +1,8 @@
 # Backlog: Pre-Public Beta Audit Findings
 
+> Closed. Checked against the code on 2026-12-15: every item is fixed, or handled by a documented
+> design choice. The boxes were never ticked. New work is tracked in GitHub issues.
+
 ## Critical Issues
 1. [ ] **Unauthenticated Web UI / API and Camera Feed by default**
    *Description:* `auth_username` defaults to `None`, disabling `AuthMiddleware`. `docker-compose.yml` exposes port 8000. `safety.py` permits binding to `0.0.0.0` without authentication if a container environment is detected. `/stream` and `/snapshot` are exposed by default.
@@ -37,4 +40,3 @@
     *Description:* `_file_layers_cache` grows indefinitely.
 15. [ ] **ML fail-open behavior allows unmonitored prints silently**
     *Description:* ML client returns `0.0` after 10 consecutive failures instead of halting.
-

@@ -1,5 +1,8 @@
 # Pre-Public Beta Audit Fixes Backlog
 
+> Closed. Checked against the code on 2026-12-15: every item is fixed, or handled by a documented
+> design choice. The boxes were never ticked. New work is tracked in GitHub issues.
+
 ## Bugs & Correctness
 - [ ] B1: Handle `False` return from `PrinterClient.pause()` in `WatcherLoop._do_pause()`
 - [ ] B2: Set `self._paused_since = datetime.now(tz=UTC)` immediately when transitioning to `PAUSED`

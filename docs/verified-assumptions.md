@@ -1,7 +1,7 @@
 # Verified Assumptions — centauri-sentinel spike #0
 
 Conducted: 2026-05-23
-Printer under test: Elegoo Centauri Carbon 2 @ 192.168.40.23
+Printer under test: Elegoo Centauri Carbon 2 (address omitted)
 Spike scripts: `spike/01_obico_image_inspect.sh`, `spike/02_obico_api_probe.py`,
 `spike/03_pycentauri_probe.py` (adapted to async), `spike/04_mjpeg_soak.py` (adapted for Python 3.10)
 
@@ -103,7 +103,7 @@ Status push on `elegoo/<sn>/api_status`:
 ```
 - Method `6000` = status push
 - `print_status.print_duration` = seconds elapsed in current print job
-- Printer serial number observed: `F0113YK6ZM8FV2F` (format: `F01<model><sn>`)
+- Printer serial number observed: `F01XXXXXXXXXXXX` (format: `F01<model><sn>`)
 
 Heartbeat: the broker sends PING, client responds PONG on `elegoo/<sn>/<clientId>/api_request` and `api_response`.
 
@@ -204,7 +204,7 @@ with an `elegoo/#` subscription during a pause from the official app.
 
 ### Live probes (2026-10-21, firmware 02.01.00.00, printer idle)
 
-Run from the Coolify terminal of the sentinel container against 192.168.40.18.
+Run from the Coolify terminal of the sentinel container against the live printer.
 
 - **HTTP info works.** `GET http://<ip>/system/info?X-Token=<accessCode>` returns
   `system_info.sn` (the serial), model, hostname, IP and `software_version.ota_version`
@@ -302,10 +302,10 @@ New env var added to PLAN.md §5:
 
 ### Tested flow (2026-05-23)
 
-1. Created project `centauri-sentinel` → UUID `x8aw7bw1uohncnfgmklt02yk`
-2. Environment `production` auto-created → UUID `qvsjovwtjn8t08tq1xv5r3j7`
-3. Server `localhost` UUID `uc4w00gwssko08gsok8kog4s`
-4. Created test service with base64 compose → received UUID `rctykydq8ulx5wb8s7ulchnq`
+1. Created project `centauri-sentinel` → UUID `(omitted)`
+2. Environment `production` auto-created → UUID `(omitted)`
+3. Server `localhost` UUID `(omitted)`
+4. Created test service with base64 compose → received UUID `(omitted)`
 5. Start request returned `"Service starting request queued."`
 6. Status polling confirmed: `.applications[].status` = `"exited"` (nginx had no config to serve)
 7. Delete confirmed working
