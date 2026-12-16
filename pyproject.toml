@@ -70,6 +70,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["ANN", "E501"]   # no annotations or line-length checks required in tests
 "spike/**" = ["E501"]
+"tools/docs_guard.py" = ["RUF100"]  # shared copy from docs-sync; keep it identical
 
 [tool.ruff.lint.isort]
 known-first-party = ["sentinel"]

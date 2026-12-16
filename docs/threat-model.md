@@ -166,7 +166,7 @@ To protect user privacy and limit disk space consumption, the system enforces th
 
 ## v0.2 candidates
 
-- Add ML-reachability ping to `/readyz`.
-- A session list on the dashboard (revoke one device instead of all).
-- Audit log: record all bot commands and who sent them to the database.
-- Evaluate MQTT 5 TLS for Carbon 2 when firmware support lands.
+- Add ML-reachability ping to `/readyz` (#15).
+- A session list on the dashboard (revoke one device instead of all) (#16).
+- Audit log: record all bot commands and who sent them to the database (#17).
+- Evaluate MQTT 5 TLS for Carbon 2 when firmware support lands (#18).
